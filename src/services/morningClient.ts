@@ -79,33 +79,6 @@ export function isMorningSandbox() {
   return new URL(getApiBase()).hostname === 'sandbox.d.greeninvoice.co.il';
 }
 
-export type MorningSalesCustomer = {
-  id: string;
-  name: string;
-  active: boolean;
-  send: boolean;
-  emails?: string[];
-  taxId?: string;
-};
-
-export function searchMorningSalesCustomers(name: string) {
-  return requestMorning<{ items: MorningSalesCustomer[] }>('/clients/search', {
-    method: 'POST',
-    body: JSON.stringify({ name, active: true, page: 1, pageSize: 25 })
-  });
-}
-
-export function getMorningSalesCustomer(id: string) {
-  return requestMorning<MorningSalesCustomer>(`/clients/${encodeURIComponent(id)}`);
-}
-
-export function createMorningSalesCustomer(name: string) {
-  return requestMorning<MorningSalesCustomer>('/clients', {
-    method: 'POST',
-    body: JSON.stringify({ name, active: true, send: false })
-  });
-}
-
 export function previewMorningReceipt(invoice: object) {
   return requestMorning<{ file: string }>('/documents/preview', {
     method: 'POST', body: JSON.stringify(invoice)

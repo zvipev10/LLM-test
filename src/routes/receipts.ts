@@ -2,8 +2,7 @@ import { createHash } from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
-  createMorningReceipt, createMorningSalesCustomer, getMorningApiBase, getMorningSalesCustomer, isMorningSandbox, MorningApiError,
-  previewMorningReceipt, searchMorningSalesCustomers
+  createMorningReceipt, getMorningApiBase, isMorningSandbox, MorningApiError, previewMorningReceipt
 } from '../services/morningClient';
 
 export const receiptRouter = Router();
@@ -40,28 +39,15 @@ const paymentSchema = z.discriminatedUnion('method', [
 const paymentTypes = { cash: 1, cheque: 2, card: 3, 'bank-transfer': 4, bit: 10 };
 
 const receiptSchema = z.object({
-  customerId: z.string().uuid().optional(),
-  customerName: z.string().trim().min(1).max(150).optional(),
+  customerName: z.string().trim().min(1).max(150),
   date,
   language: z.enum(['he', 'en']),
   description: z.string().trim().min(1).max(500).optional(),
   payments: z.array(paymentSchema).min(1).max(50)
-}).strict().refine((input) => Boolean(input.customerId) !== Boolean(input.customerName), {
-  message: 'Provide either an existing customer ID or a one-time customer name'
-});
+}).strict();
 
-async function prepareReceiptCustomer(input: z.infer<typeof receiptSchema>) {
-  if (input.customerName !== undefined) return { name: input.customerName, add: false, emails: [] };
-  const id = input.customerId!;
-  const customer = await getMorningSalesCustomer(id);
-  if (!customer.active || customer.id !== id || !customer.name || typeof customer.send !== 'boolean') {
-    throw new Error('Morning customer could not be verified');
-  }
-  return { id: customer.id, name: customer.name, taxId: customer.taxId, emails: customer.send ? customer.emails ?? [] : [] };
-}
-
-async function prepareReceipt(input: z.infer<typeof receiptSchema>) {
-  const client = await prepareReceiptCustomer(input);
+function prepareReceipt(input: z.infer<typeof receiptSchema>) {
+  const client = { name: input.customerName, add: false, emails: [] };
   return {
     recipients: client.emails,
     document: {
@@ -83,42 +69,15 @@ async function prepareReceipt(input: z.infer<typeof receiptSchema>) {
 
 const previewLifetimeMs = 15 * 60_000;
 
-function previewFingerprint(expires: number, prepared: Awaited<ReturnType<typeof prepareReceipt>>) {
+function previewFingerprint(expires: number, prepared: ReturnType<typeof prepareReceipt>) {
   return createHash('sha256').update(JSON.stringify([expires, getMorningApiBase(), prepared])).digest('hex');
 }
-
-receiptRouter.post('/customers/search', async (req, res) => {
-  const name = z.string().trim().min(1).max(150).safeParse(req.body?.name);
-  if (!name.success) return res.status(400).json({ error: 'Customer name is required' });
-  try {
-    const { items } = await searchMorningSalesCustomers(name.data);
-    return res.json({ customers: items.map(({ id, name, taxId }) => ({ id, name, taxId })) });
-  } catch {
-    return res.status(502).json({ error: 'Morning customer lookup failed' });
-  }
-});
-
-receiptRouter.post('/customers', async (req, res) => {
-  const name = z.string().trim().min(1).max(150).safeParse(req.body?.name);
-  if (!name.success) return res.status(400).json({ error: 'Customer name is required' });
-  try {
-    const { items } = await searchMorningSalesCustomers(name.data);
-    const matches = items.filter((customer) => customer.name.trim() === name.data);
-    if (matches.length > 1) return res.status(409).json({ error: 'Multiple Morning customers have that name' });
-    if (matches.length === 1) return res.json({ id: matches[0].id, name: matches[0].name });
-    const { id, name: customerName } = await createMorningSalesCustomer(name.data);
-    if (!id || !customerName) throw new Error('Missing Morning customer details');
-    return res.status(201).json({ id, name: customerName });
-  } catch {
-    return res.status(502).json({ error: 'Morning customer creation could not be verified. Search before retrying.' });
-  }
-});
 
 receiptRouter.post('/preview', async (req, res) => {
   const input = receiptSchema.safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: input.error.issues });
   try {
-    const prepared = await prepareReceipt(input.data);
+    const prepared = prepareReceipt(input.data);
     const { file } = await previewMorningReceipt(prepared.document);
     if (typeof file !== 'string' || !file.startsWith('JVBERi0')) throw new Error('Missing preview PDF');
     const expires = Date.now() + previewLifetimeMs;
@@ -140,14 +99,9 @@ receiptRouter.post('/issue', async (req, res) => {
     return res.status(409).json({ error: 'Preview expired or invalid. Generate a new preview.' });
   }
 
-  let prepared;
-  try {
-    prepared = await prepareReceipt(input.data);
-    if (previewFingerprint(expires, prepared) !== fingerprint) {
-      return res.status(409).json({ error: 'Receipt or customer details changed. Generate a new preview.' });
-    }
-  } catch {
-    return res.status(502).json({ error: 'Customer details could not be verified before issuance' });
+  const prepared = prepareReceipt(input.data);
+  if (previewFingerprint(expires, prepared) !== fingerprint) {
+    return res.status(409).json({ error: 'Receipt or customer details changed. Generate a new preview.' });
   }
 
   try {

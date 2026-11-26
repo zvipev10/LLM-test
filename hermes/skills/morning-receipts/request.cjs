@@ -2,9 +2,9 @@ const { readFile, writeFile } = require('node:fs/promises');
 
 async function run() {
   const [operation, requestFile, previewFile] = process.argv.slice(2);
-  if (!['customers/search', 'preview', 'issue'].includes(operation) || !requestFile ||
+  if (!['preview', 'issue'].includes(operation) || !requestFile ||
       (operation === 'preview' && !previewFile)) {
-    throw new Error('Usage: request.cjs <customers/search|preview|issue> <request.json> [preview.pdf]');
+    throw new Error('Usage: request.cjs <preview|issue> <request.json> [preview.pdf]');
   }
 
   const backend = process.env.HERMES_INVOICE_BACKEND_URL;
