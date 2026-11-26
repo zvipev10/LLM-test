@@ -7,9 +7,8 @@ async function run() {
     throw new Error('Usage: request.cjs <customers/search|preview|issue> <request.json> [preview.pdf]');
   }
 
-  const token = process.env.HERMES_RECEIPT_TOKEN;
   const backend = process.env.HERMES_INVOICE_BACKEND_URL;
-  if (!token || !backend) throw new Error('The Hermes receipt backend URL and token must be configured');
+  if (!backend) throw new Error('The Hermes receipt backend URL must be configured');
   const endpoint = new URL(`/api/receipts/${operation}`, backend);
   if (endpoint.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(endpoint.hostname)) {
     throw new Error('The Hermes receipt backend requires HTTPS');
@@ -21,7 +20,7 @@ async function run() {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(40_000),
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json' },
       body: await readFile(requestFile)
     });
   } catch (error) {

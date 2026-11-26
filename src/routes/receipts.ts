@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHash } from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
@@ -8,16 +8,12 @@ import {
 
 export const receiptRouter = Router();
 
-function digest(secret: string, value: string) {
-  return createHmac('sha256', secret).update(value).digest();
-}
+const hermesVmAddress = '151.145.93.180';
 
 receiptRouter.use((req, res, next) => {
-  const secret = process.env.HERMES_RECEIPT_TOKEN;
   res.set('Cache-Control', 'no-store');
-  if (!secret) return res.status(503).json({ error: 'Receipt API is disabled' });
-  if (!timingSafeEqual(digest(secret, req.get('authorization') ?? ''), digest(secret, `Bearer ${secret}`))) {
-    return res.status(401).json({ error: 'Unauthorized' });
+  if (process.env.VERCEL !== '1' || req.get('x-vercel-forwarded-for') !== hermesVmAddress) {
+    return res.status(403).json({ error: 'Receipt API is available from the Hermes VM only' });
   }
   return next();
 });
@@ -74,9 +70,10 @@ async function prepareReceipt(input: z.infer<typeof receiptSchema>) {
   };
 }
 
-function signPreview(expires: number, prepared: Awaited<ReturnType<typeof prepareReceipt>>) {
-  const secret = process.env.HERMES_RECEIPT_TOKEN!;
-  return digest(secret, JSON.stringify(['receipt-preview', expires, getMorningApiBase(), prepared]));
+const previewLifetimeMs = 15 * 60_000;
+
+function previewFingerprint(expires: number, prepared: Awaited<ReturnType<typeof prepareReceipt>>) {
+  return createHash('sha256').update(JSON.stringify([expires, getMorningApiBase(), prepared])).digest('hex');
 }
 
 receiptRouter.post('/customers/search', async (req, res) => {
@@ -97,8 +94,8 @@ receiptRouter.post('/preview', async (req, res) => {
     const prepared = await prepareReceipt(input.data);
     const { file } = await previewMorningReceipt(prepared.document);
     if (typeof file !== 'string' || !file.startsWith('JVBERi0')) throw new Error('Missing preview PDF');
-    const expires = Date.now() + 15 * 60_000;
-    const confirmation = `${expires}.${signPreview(expires, prepared).toString('hex')}`;
+    const expires = Date.now() + previewLifetimeMs;
+    const confirmation = `${expires}.${previewFingerprint(expires, prepared)}`;
     return res.json({ ...prepared, sandbox: isMorningSandbox(), pdfBase64: file, confirmation });
   } catch {
     return res.status(502).json({ error: 'Morning could not generate a preview for this customer and receipt' });
@@ -109,9 +106,12 @@ receiptRouter.post('/issue', async (req, res) => {
   const input = receiptSchema.safeParse(req.body?.receipt);
   const confirmation = z.string().regex(/^\d{13}\.[a-f0-9]{64}$/).safeParse(req.body?.confirmation);
   if (!input.success || !confirmation.success) return res.status(400).json({ error: 'A valid receipt and preview confirmation are required' });
-  const [expiry, signature] = confirmation.data.split('.');
+  const [expiry, fingerprint] = confirmation.data.split('.');
   const expires = Number(expiry);
-  if (expires <= Date.now()) return res.status(409).json({ error: 'Preview expired. Generate a new preview.' });
+  const remaining = expires - Date.now();
+  if (remaining <= 0 || remaining > previewLifetimeMs) {
+    return res.status(409).json({ error: 'Preview expired or invalid. Generate a new preview.' });
+  }
 
   let prepared;
   try {
@@ -119,7 +119,7 @@ receiptRouter.post('/issue', async (req, res) => {
       return res.status(403).json({ error: 'Production receipt issuance is disabled' });
     }
     prepared = await prepareReceipt(input.data);
-    if (!timingSafeEqual(signPreview(expires, prepared), Buffer.from(signature, 'hex'))) {
+    if (previewFingerprint(expires, prepared) !== fingerprint) {
       return res.status(409).json({ error: 'Receipt or customer details changed. Generate a new preview.' });
     }
   } catch {
