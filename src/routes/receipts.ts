@@ -30,13 +30,14 @@ const paymentDetails = {
 };
 const paymentSchema = z.discriminatedUnion('method', [
   z.object({ ...paymentDetails, method: z.literal('cash') }).strict(),
+  z.object({ ...paymentDetails, method: z.literal('bit'), transactionId: paymentText.optional() }).strict(),
   z.object({ ...paymentDetails, method: z.literal('cheque'), bankName: paymentText,
     bankBranch: paymentText, bankAccount: paymentText, chequeNum: paymentText }).strict(),
   z.object({ ...paymentDetails, method: z.literal('card'), cardNum: z.string().regex(/^\d{4}$/).optional() }).strict(),
   z.object({ ...paymentDetails, method: z.literal('bank-transfer'), bankName: paymentText.optional(),
     bankBranch: paymentText.optional(), bankAccount: paymentText.optional() }).strict()
 ]);
-const paymentTypes = { cash: 1, cheque: 2, card: 3, 'bank-transfer': 4 };
+const paymentTypes = { cash: 1, cheque: 2, card: 3, 'bank-transfer': 4, bit: 10 };
 
 const receiptSchema = z.object({
   customerId: z.string().uuid(),
@@ -64,7 +65,8 @@ async function prepareReceipt(input: z.infer<typeof receiptSchema>) {
       client: { id: customer.id, name: customer.name, taxId: customer.taxId, emails: recipients },
       income: [],
       payment: input.payments.map(({ method, amount, ...details }) => ({
-        ...details, type: paymentTypes[method], price: amount, currency: 'ILS'
+        ...details, type: paymentTypes[method], price: amount, currency: 'ILS',
+        ...(method === 'bit' ? { appType: 1 } : {})
       }))
     }
   };
