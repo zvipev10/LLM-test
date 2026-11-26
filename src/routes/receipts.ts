@@ -40,21 +40,30 @@ const paymentSchema = z.discriminatedUnion('method', [
 const paymentTypes = { cash: 1, cheque: 2, card: 3, 'bank-transfer': 4, bit: 10 };
 
 const receiptSchema = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.string().uuid().optional(),
+  customerName: z.string().trim().min(1).max(150).optional(),
   date,
   language: z.enum(['he', 'en']),
   description: z.string().trim().min(1).max(500).optional(),
   payments: z.array(paymentSchema).min(1).max(50)
-}).strict();
+}).strict().refine((input) => Boolean(input.customerId) !== Boolean(input.customerName), {
+  message: 'Provide either an existing customer ID or a one-time customer name'
+});
 
-async function prepareReceipt(input: z.infer<typeof receiptSchema>) {
-  const customer = await getMorningSalesCustomer(input.customerId);
-  if (!customer.active || customer.id !== input.customerId || !customer.name || typeof customer.send !== 'boolean') {
+async function prepareReceiptCustomer(input: z.infer<typeof receiptSchema>) {
+  if (input.customerName !== undefined) return { name: input.customerName, add: false, emails: [] };
+  const id = input.customerId!;
+  const customer = await getMorningSalesCustomer(id);
+  if (!customer.active || customer.id !== id || !customer.name || typeof customer.send !== 'boolean') {
     throw new Error('Morning customer could not be verified');
   }
-  const recipients = customer.send ? customer.emails ?? [] : [];
+  return { id: customer.id, name: customer.name, taxId: customer.taxId, emails: customer.send ? customer.emails ?? [] : [] };
+}
+
+async function prepareReceipt(input: z.infer<typeof receiptSchema>) {
+  const client = await prepareReceiptCustomer(input);
   return {
-    recipients,
+    recipients: client.emails,
     document: {
       type: 400,
       date: input.date,
@@ -62,7 +71,7 @@ async function prepareReceipt(input: z.infer<typeof receiptSchema>) {
       lang: input.language,
       currency: 'ILS',
       vatType: 0,
-      client: { id: customer.id, name: customer.name, taxId: customer.taxId, emails: recipients },
+      client,
       income: [],
       payment: input.payments.map(({ method, amount, ...details }) => ({
         ...details, type: paymentTypes[method], price: amount, currency: 'ILS',
