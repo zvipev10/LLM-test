@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
-  createMorningReceipt, getMorningApiBase, getMorningSalesCustomer, isMorningSandbox, MorningApiError,
+  createMorningReceipt, createMorningSalesCustomer, getMorningApiBase, getMorningSalesCustomer, isMorningSandbox, MorningApiError,
   previewMorningReceipt, searchMorningSalesCustomers
 } from '../services/morningClient';
 
@@ -86,6 +86,22 @@ receiptRouter.post('/customers/search', async (req, res) => {
     return res.json({ customers: items.map(({ id, name, taxId }) => ({ id, name, taxId })) });
   } catch {
     return res.status(502).json({ error: 'Morning customer lookup failed' });
+  }
+});
+
+receiptRouter.post('/customers', async (req, res) => {
+  const name = z.string().trim().min(1).max(150).safeParse(req.body?.name);
+  if (!name.success) return res.status(400).json({ error: 'Customer name is required' });
+  try {
+    const { items } = await searchMorningSalesCustomers(name.data);
+    const matches = items.filter((customer) => customer.name.trim() === name.data);
+    if (matches.length > 1) return res.status(409).json({ error: 'Multiple Morning customers have that name' });
+    if (matches.length === 1) return res.json({ id: matches[0].id, name: matches[0].name });
+    const { id, name: customerName } = await createMorningSalesCustomer(name.data);
+    if (!id || !customerName) throw new Error('Missing Morning customer details');
+    return res.status(201).json({ id, name: customerName });
+  } catch {
+    return res.status(502).json({ error: 'Morning customer creation could not be verified. Search before retrying.' });
   }
 });
 

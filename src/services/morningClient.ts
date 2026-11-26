@@ -99,6 +99,13 @@ export function getMorningSalesCustomer(id: string) {
   return requestMorning<MorningSalesCustomer>(`/clients/${encodeURIComponent(id)}`);
 }
 
+export function createMorningSalesCustomer(name: string) {
+  return requestMorning<MorningSalesCustomer>('/clients', {
+    method: 'POST',
+    body: JSON.stringify({ name, active: true, send: false })
+  });
+}
+
 export function previewMorningReceipt(invoice: object) {
   return requestMorning<{ file: string }>('/documents/preview', {
     method: 'POST', body: JSON.stringify(invoice)
