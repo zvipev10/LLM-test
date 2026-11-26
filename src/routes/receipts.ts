@@ -115,9 +115,6 @@ receiptRouter.post('/issue', async (req, res) => {
 
   let prepared;
   try {
-    if (!isMorningSandbox() && process.env.HERMES_RECEIPT_ALLOW_PRODUCTION !== 'true') {
-      return res.status(403).json({ error: 'Production receipt issuance is disabled' });
-    }
     prepared = await prepareReceipt(input.data);
     if (previewFingerprint(expires, prepared) !== fingerprint) {
       return res.status(409).json({ error: 'Receipt or customer details changed. Generate a new preview.' });
