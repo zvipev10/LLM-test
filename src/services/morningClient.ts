@@ -53,7 +53,7 @@ type MorningFileUploadUrlResponse = {
   fields?: Record<string, string | number | boolean>;
 };
 
-class MorningApiError extends Error {
+export class MorningApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
@@ -69,8 +69,46 @@ let cachedToken: string | null = null;
 let cachedTokenExpiresAt = 0;
 let cachedAccountingClassifications: MorningAccountingClassification[] | null = null;
 
-function getApiBase() {
+export function getMorningApiBase() {
   return (process.env.GREEN_INVOICE_API_BASE || 'https://sandbox.d.greeninvoice.co.il/api/v1').replace(/\/$/, '');
+}
+
+const getApiBase = getMorningApiBase;
+
+export function isMorningSandbox() {
+  return new URL(getApiBase()).hostname === 'sandbox.d.greeninvoice.co.il';
+}
+
+export type MorningSalesCustomer = {
+  id: string;
+  name: string;
+  active: boolean;
+  send: boolean;
+  emails?: string[];
+  taxId?: string;
+};
+
+export function searchMorningSalesCustomers(name: string) {
+  return requestMorning<{ items: MorningSalesCustomer[] }>('/clients/search', {
+    method: 'POST',
+    body: JSON.stringify({ name, active: true, page: 1, pageSize: 25 })
+  });
+}
+
+export function getMorningSalesCustomer(id: string) {
+  return requestMorning<MorningSalesCustomer>(`/clients/${encodeURIComponent(id)}`);
+}
+
+export function previewMorningReceipt(invoice: object) {
+  return requestMorning<{ file: string }>('/documents/preview', {
+    method: 'POST', body: JSON.stringify(invoice)
+  });
+}
+
+export function createMorningReceipt(invoice: object) {
+  return requestMorning<{ id: string; number: number; url?: { origin?: string } }>('/documents', {
+    method: 'POST', body: JSON.stringify(invoice), signal: AbortSignal.timeout(20_000)
+  });
 }
 
 function getFileUploadUrl() {
