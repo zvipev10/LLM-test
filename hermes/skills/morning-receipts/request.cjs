@@ -1,4 +1,5 @@
-const { readFile, writeFile } = require('node:fs/promises');
+const { mkdtemp, readFile, writeFile } = require('node:fs/promises');
+const { dirname, join, resolve } = require('node:path');
 
 async function post(backend, operation, body) {
   const endpoint = new URL(`/api/receipts/${operation}`, backend);
@@ -28,6 +29,22 @@ async function post(backend, operation, body) {
   return result;
 }
 
+async function saveIssuedPdf(issued, requestFile) {
+  const url = new URL(issued.pdfUrl);
+  if (url.origin !== 'https://www.greeninvoice.co.il' || url.pathname !== '/api/v1/documents/download' ||
+      url.username || url.password || !Number.isSafeInteger(issued.number)) {
+    throw new Error('Unexpected Morning PDF link');
+  }
+  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error('Morning PDF download failed');
+  const pdf = Buffer.from(await response.arrayBuffer());
+  if (!pdf.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw new Error('Morning did not return a PDF');
+  const directory = await mkdtemp(join(dirname(resolve(requestFile)), 'morning-pdf-'));
+  const attachmentPath = join(directory, `invoice-receipt-${issued.number}.pdf`);
+  await writeFile(attachmentPath, pdf, { mode: 0o600, flag: 'wx' });
+  return attachmentPath;
+}
+
 async function run() {
   const [operation, requestFile, previewFile] = process.argv.slice(2);
   if (!['create', 'preview', 'issue'].includes(operation) || !requestFile ||
@@ -46,7 +63,13 @@ async function run() {
       throw new Error('The backend did not return a valid tax invoice/receipt preview');
     }
     const issued = await post(backend, 'issue', { receipt, confirmation: preview.confirmation });
-    console.log(JSON.stringify({ ...issued, date: receipt.date, sandbox: preview.sandbox }));
+    const result = { ...issued, date: receipt.date, sandbox: preview.sandbox };
+    try {
+      result.attachmentPath = await saveIssuedPdf(issued, requestFile);
+    } catch {
+      result.attachmentError = 'Document issued successfully, but the PDF could not be prepared for attachment';
+    }
+    console.log(JSON.stringify(result));
     return;
   }
 
