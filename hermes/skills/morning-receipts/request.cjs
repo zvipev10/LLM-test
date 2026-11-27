@@ -77,7 +77,7 @@ function whatsappNumber(value) {
 async function sendCustomerPdf(number, attachmentPath) {
   const cli = join(__dirname, '..', '..', 'hermes-agent', '.hermes', 'bin', 'hermes');
   try {
-    const { stdout } = await runCommand(cli, ['send', '--json', '--to', `whatsapp:${number.slice(1)}@s.whatsapp.net`, `MEDIA:${attachmentPath}`], {
+    const { stdout } = await runCommand(cli, ['-p', 'receipt-sender', 'send', '--json', '--to', `whatsapp:${number.slice(1)}@s.whatsapp.net`, `MEDIA:${attachmentPath}`], {
       timeout: 45_000, maxBuffer: 64 * 1024
     });
     const result = JSON.parse(stdout);
