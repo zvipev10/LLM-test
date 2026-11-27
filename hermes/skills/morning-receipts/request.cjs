@@ -1,5 +1,6 @@
 const { mkdtemp, readFile, writeFile } = require('node:fs/promises');
 const { dirname, join, resolve } = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 
 async function post(backend, operation, body) {
   const endpoint = new URL(`/api/receipts/${operation}`, backend);
@@ -35,14 +36,30 @@ async function saveIssuedPdf(issued, requestFile) {
       url.username || url.password || !Number.isSafeInteger(issued.number)) {
     throw new Error('Unexpected Morning PDF link');
   }
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) throw new Error('Morning PDF download failed');
-  const pdf = Buffer.from(await response.arrayBuffer());
-  if (!pdf.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw new Error('Morning did not return a PDF');
-  const directory = await mkdtemp(join(dirname(resolve(requestFile)), 'morning-pdf-'));
-  const attachmentPath = join(directory, `invoice-receipt-${issued.number}.pdf`);
-  await writeFile(attachmentPath, pdf, { mode: 0o600, flag: 'wx' });
-  return attachmentPath;
+  let reason = 'network error';
+  for (const waitMs of [0, 1500, 3500, 7500]) {
+    if (waitMs) await delay(waitMs);
+    let pdf;
+    try {
+      const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+      if (response.ok) {
+        pdf = Buffer.from(await response.arrayBuffer());
+        reason = 'response was not a PDF';
+      } else {
+        reason = `HTTP ${response.status}`;
+        await response.body?.cancel();
+      }
+    } catch {
+      reason = 'network error or timeout';
+    }
+    if (pdf?.subarray(0, 5).equals(Buffer.from('%PDF-'))) {
+      const directory = await mkdtemp(join(dirname(resolve(requestFile)), 'morning-pdf-'));
+      const attachmentPath = join(directory, `invoice-receipt-${issued.number}.pdf`);
+      await writeFile(attachmentPath, pdf, { mode: 0o600, flag: 'wx' });
+      return attachmentPath;
+    }
+  }
+  throw new Error(`Morning PDF download failed (${reason})`);
 }
 
 async function run() {
@@ -66,8 +83,9 @@ async function run() {
     const result = { ...issued, date: receipt.date, sandbox: preview.sandbox };
     try {
       result.attachmentPath = await saveIssuedPdf(issued, requestFile);
-    } catch {
+    } catch (error) {
       result.attachmentError = 'Document issued successfully, but the PDF could not be prepared for attachment';
+      result.attachmentFailure = error.code ?? (error.message.startsWith('Morning PDF download failed') ? error.message : 'Invalid PDF link or local attachment error');
     }
     console.log(JSON.stringify(result));
     return;
