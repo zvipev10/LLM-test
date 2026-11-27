@@ -42,7 +42,7 @@ const receiptSchema = z.object({
   customerName: z.string().trim().min(1).max(150),
   date,
   language: z.enum(['he', 'en']),
-  description: z.string().trim().min(1).max(500),
+  description: z.string().trim().min(1).max(500).optional(),
   payments: z.array(paymentSchema).min(1).max(50)
 }).strict();
 
@@ -59,7 +59,13 @@ function prepareReceipt(input: z.infer<typeof receiptSchema>) {
       currency: 'ILS',
       vatType: 0,
       client,
-      income: [{ description: input.description, quantity: 1, price: totalAgorot / 100, currency: 'ILS', vatType: 1 }],
+      income: [{
+        description: input.description ?? (input.language === 'he' ? 'תשלום' : 'Payment'),
+        quantity: 1,
+        price: totalAgorot / 100,
+        currency: 'ILS',
+        vatType: 1
+      }],
       payment: input.payments.map(({ method, amount, ...details }) => ({
         ...details, type: paymentTypes[method], price: amount, currency: 'ILS',
         ...(method === 'bit' || method === 'paybox' ? { appType: paymentApps[method] } : {})
