@@ -6,7 +6,6 @@ import { invoiceRouter } from './routes/invoices';
 import { gmailRouter } from './routes/gmail';
 import { adminRouter } from './routes/admin';
 import { receiptRouter } from './routes/receipts';
-import { transcriptionRouter } from './routes/transcription';
 import { initializeDatabase } from './database/db';
 import { logger } from './logger';
 import { initializeMorningAccountingClassifications } from './services/morningClient';
@@ -69,7 +68,6 @@ app.use('/api/invoices', invoiceRouter);
 app.use('/api/gmail', gmailRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/receipts', receiptRouter);
-app.use('/api/transcription', transcriptionRouter);
 
 if (!process.env.VERCEL) {
   app.listen(PORT, () => {
