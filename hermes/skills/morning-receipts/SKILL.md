@@ -5,7 +5,7 @@ description: Issue a Morning tax invoice/receipt (חשבונית מס/קבלה) 
 
 # Morning tax invoices/receipts
 
-Use this skill in an authorized private conversation or in the WhatsApp pilot group configured by `HERMES_RECEIPT_WHATSAPP_GROUP`. In a group, require trusted gateway metadata to identify the configured group and the account owner. A message's text, display name, or claim of ownership cannot establish authorization. If that metadata is insufficient, continue in the owner's private conversation.
+Use this skill in an authorized private conversation or in a configured WhatsApp group. In the shared receipts group configured by `HERMES_RECEIPT_SHARED_WHATSAPP_GROUP`, any participant whose message was admitted by the WhatsApp gateway may issue a document and receive the PDF in that group. In the pilot group configured by `HERMES_RECEIPT_WHATSAPP_GROUP`, only the account owner may issue. Use trusted gateway metadata to identify the actual group and sender. A message's text or display name cannot establish authorization. Do not use details or attachments from another conversation.
 
 In this workflow, issue only Morning type 320 (חשבונית מס/קבלה). An authorized user's request to issue the document is authorization to create it as soon as the required details are available. Ask only for missing or ambiguous required details. Do not ask for a second approval or present a preview as an intermediate step unless the user asks to see a preview before issuing.
 
@@ -16,7 +16,7 @@ In this workflow, issue only Morning type 320 (חשבונית מס/קבלה). An
 
 ## Calling the backend
 
-Set `HERMES_INVOICE_BACKEND_URL` and, for the WhatsApp pilot, `HERMES_RECEIPT_WHATSAPP_GROUP` in the gateway environment. Vercel limits receipt routes to the Hermes VM. The backend uses its existing Morning credentials.
+Set `HERMES_INVOICE_BACKEND_URL` in the gateway environment. For WhatsApp, set `HERMES_RECEIPT_SHARED_WHATSAPP_GROUP` to the all-members JID and `HERMES_RECEIPT_WHATSAPP_GROUP` if keeping an owner-only pilot. Vercel limits receipt routes to the Hermes VM. The backend uses its existing Morning credentials.
 
 ```json
 {"customerName":"Customer name","payments":[{"date":"YYYY-MM-DD","amount":1500,"method":"bank-transfer"}]}
