@@ -135,6 +135,8 @@ async function run() {
           ? await sendCustomerPdf(recipient, result.attachmentPath)
           : { status: 'failed', reason: 'The issued PDF could not be prepared' };
       result.customerDelivery = { recipientLast4: recipient.slice(-4), ...delivery };
+    } else {
+      result.customerDelivery = { status: 'not_requested', reason: 'No customer WhatsApp number was provided' };
     }
     console.log(JSON.stringify(result));
     return;
