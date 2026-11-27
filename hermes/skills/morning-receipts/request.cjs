@@ -1,6 +1,10 @@
+const { execFile } = require('node:child_process');
 const { mkdtemp, readFile, writeFile } = require('node:fs/promises');
 const { dirname, join, resolve } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
+const { promisify } = require('node:util');
+
+const runCommand = promisify(execFile);
 
 async function post(backend, operation, body) {
   const endpoint = new URL(`/api/receipts/${operation}`, backend);
@@ -62,6 +66,41 @@ async function saveIssuedPdf(issued, requestFile) {
   throw new Error(`Morning PDF download failed (${reason})`);
 }
 
+function whatsappNumber(value) {
+  if (value === undefined) return undefined;
+  const number = typeof value === 'string' ? value.replace(/[\s()-]/g, '') : '';
+  if (/^05\d{8}$/.test(number)) return `+972${number.slice(1)}`;
+  if (/^\+[1-9]\d{7,14}$/.test(number)) return number;
+  throw new Error('Provide the customer’s WhatsApp number with a country code or an Israeli mobile number starting with 05');
+}
+
+async function sendCustomerPdf(number, attachmentPath) {
+  const cli = join(__dirname, '..', '..', 'hermes-agent', '.hermes', 'bin', 'hermes');
+  try {
+    const { stdout } = await runCommand(cli, ['send', '--json', '--to', `whatsapp:${number.slice(1)}@s.whatsapp.net`, `MEDIA:${attachmentPath}`], {
+      timeout: 45_000, maxBuffer: 64 * 1024
+    });
+    const result = JSON.parse(stdout);
+    if (result.success && result.message_id) return { status: 'sent', messageId: result.message_id };
+    return { status: 'unknown', reason: 'WhatsApp did not return a message ID' };
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'EACCES') {
+      return { status: 'failed', reason: 'Hermes WhatsApp sender is unavailable' };
+    }
+    try {
+      const result = JSON.parse(error.stdout);
+      const message = typeof result.error === 'string' ? result.error : '';
+      if (/timed? out|timeout|connection (?:reset|closed)|disconnect/i.test(message)) {
+        return { status: 'unknown', reason: 'WhatsApp send did not return a definitive result' };
+      }
+      if (/nothing was sent|not connected|not registered|not on whatsapp|invalid|denied|refus|media file not found/i.test(message)) {
+        return { status: 'failed', reason: 'Hermes or WhatsApp rejected the send' };
+      }
+    } catch { /* No structured send result was received. */ }
+    return { status: 'unknown', reason: 'WhatsApp send did not return a definitive result' };
+  }
+}
+
 async function run() {
   const [operation, requestFile, previewFile] = process.argv.slice(2);
   if (!['create', 'preview', 'issue'].includes(operation) || !requestFile ||
@@ -73,8 +112,10 @@ async function run() {
   if (!backend) throw new Error('The Hermes receipt backend URL must be configured');
   const input = JSON.parse(await readFile(requestFile, 'utf8'));
   if (operation === 'create') {
+    const { customerWhatsApp, ...receiptInput } = input;
+    const recipient = whatsappNumber(customerWhatsApp);
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jerusalem', dateStyle: 'short' }).format(new Date());
-    const receipt = { date: today, language: 'he', ...input };
+    const receipt = { date: today, language: 'he', ...receiptInput };
     const preview = await post(backend, 'preview', receipt);
     if (preview.document?.type !== 320 || typeof preview.confirmation !== 'string' || typeof preview.sandbox !== 'boolean') {
       throw new Error('The backend did not return a valid tax invoice/receipt preview');
@@ -86,6 +127,14 @@ async function run() {
     } catch (error) {
       result.attachmentError = 'Document issued successfully, but the PDF could not be prepared for attachment';
       result.attachmentFailure = error.code ?? (error.message.startsWith('Morning PDF download failed') ? error.message : 'Invalid PDF link or local attachment error');
+    }
+    if (recipient) {
+      const delivery = preview.sandbox
+        ? { status: 'skipped', reason: 'Sandbox documents are not sent to customers' }
+        : result.attachmentPath
+          ? await sendCustomerPdf(recipient, result.attachmentPath)
+          : { status: 'failed', reason: 'The issued PDF could not be prepared' };
+      result.customerDelivery = { recipientLast4: recipient.slice(-4), ...delivery };
     }
     console.log(JSON.stringify(result));
     return;

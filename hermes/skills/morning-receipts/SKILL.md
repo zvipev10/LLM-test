@@ -16,6 +16,12 @@ In the shared WhatsApp group, ask for missing details in a normal text reply, wi
 3. Write a fresh private request file and call `create` once per requested document. The script previews, issues and saves the final PDF in the same call. Finish with the document numbers, issue date and payment date. Attach each returned `attachmentPath` by putting `MEDIA:<absolute attachmentPath>` on its own line in the final WhatsApp response. Attachments are allowed in the same authorized conversation that requested issuance. Do not expose bank account numbers, card digits or signed download links in the group. If the script returns `attachmentError`, report the issued document number and the attachment failure. Do not run a separate terminal command to fetch or inspect PDFs, and never reissue a document to get its attachment.
 4. Treat an issued receipt as complete. If the issue attempt times out or the outcome is unknown, check Morning before trying again. Do not retry automatically on an uncertain outcome.
 
+## Send the PDF to the customer
+
+When the requester supplies a WhatsApp number for the customer in the issuance request, include it as `customerWhatsApp`. A number must be in international format with `+`, or an Israeli mobile number starting with `05`. Tie each number to its own document. If the requester asks for customer delivery and the number is missing, invalid or ambiguous, ask for the correct number before issuing. With no number and no delivery request, issue normally. Use only the number supplied by the requester for that customer.
+
+The `create` call sends the issued PDF through the existing Baileys bridge and returns `customerDelivery`. In the original conversation attach the same Morning PDF and include the document number and customer delivery result. For `sent`, say WhatsApp accepted the send and report its message ID when available. For `failed`, `unknown`, or `skipped`, report the reason and make clear that the document was already issued. Identify the destination by its last four digits only. Do not claim that the customer received or read the message, and do not retry a send whose outcome is unknown. Allow at least 120 seconds for the `create` terminal call.
+
 ## Calling the backend
 
 Set `HERMES_INVOICE_BACKEND_URL` in the gateway environment. For WhatsApp, set `HERMES_RECEIPT_SHARED_WHATSAPP_GROUP` to the all-members JID and `HERMES_RECEIPT_WHATSAPP_GROUP` if keeping an owner-only pilot. Vercel limits receipt routes to the Hermes VM. The backend uses its existing Morning credentials.
