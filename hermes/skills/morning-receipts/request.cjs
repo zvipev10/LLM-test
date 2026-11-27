@@ -42,8 +42,8 @@ async function run() {
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jerusalem', dateStyle: 'short' }).format(new Date());
     const receipt = { date: today, language: 'he', ...input };
     const preview = await post(backend, 'preview', receipt);
-    if (typeof preview.confirmation !== 'string' || typeof preview.sandbox !== 'boolean') {
-      throw new Error('The backend did not return a valid receipt preview');
+    if (preview.document?.type !== 320 || typeof preview.confirmation !== 'string' || typeof preview.sandbox !== 'boolean') {
+      throw new Error('The backend did not return a valid tax invoice/receipt preview');
     }
     const issued = await post(backend, 'issue', { receipt, confirmation: preview.confirmation });
     console.log(JSON.stringify({ ...issued, date: receipt.date, sandbox: preview.sandbox }));

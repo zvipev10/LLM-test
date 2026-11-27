@@ -30,38 +30,39 @@ const paymentDetails = {
 const paymentSchema = z.discriminatedUnion('method', [
   z.object({ ...paymentDetails, method: z.literal('cash') }).strict(),
   z.object({ ...paymentDetails, method: z.literal('bit'), transactionId: paymentText.optional() }).strict(),
-  z.object({ ...paymentDetails, method: z.literal('cheque'), bankName: paymentText,
-    bankBranch: paymentText, bankAccount: paymentText, chequeNum: paymentText }).strict(),
+  z.object({ ...paymentDetails, method: z.literal('paybox'), transactionId: paymentText.optional() }).strict(),
   z.object({ ...paymentDetails, method: z.literal('card'), cardNum: z.string().regex(/^\d{4}$/).optional() }).strict(),
   z.object({ ...paymentDetails, method: z.literal('bank-transfer'), bankName: paymentText.optional(),
     bankBranch: paymentText.optional(), bankAccount: paymentText.optional() }).strict()
 ]);
-const paymentTypes = { cash: 1, cheque: 2, card: 3, 'bank-transfer': 4, bit: 10 };
+const paymentTypes = { cash: 1, card: 3, 'bank-transfer': 4, bit: 10, paybox: 10 };
+const paymentApps = { bit: 1, paybox: 3 };
 
 const receiptSchema = z.object({
   customerName: z.string().trim().min(1).max(150),
   date,
   language: z.enum(['he', 'en']),
-  description: z.string().trim().min(1).max(500).optional(),
+  description: z.string().trim().min(1).max(500),
   payments: z.array(paymentSchema).min(1).max(50)
 }).strict();
 
 function prepareReceipt(input: z.infer<typeof receiptSchema>) {
   const client = { name: input.customerName, add: false, emails: [] };
+  const totalAgorot = input.payments.reduce((total, { amount }) => total + Math.round(amount * 100), 0);
   return {
     recipients: client.emails,
     document: {
-      type: 400,
+      type: 320,
       date: input.date,
       description: input.description,
       lang: input.language,
       currency: 'ILS',
       vatType: 0,
       client,
-      income: [],
+      income: [{ description: input.description, quantity: 1, price: totalAgorot / 100, currency: 'ILS', vatType: 1 }],
       payment: input.payments.map(({ method, amount, ...details }) => ({
         ...details, type: paymentTypes[method], price: amount, currency: 'ILS',
-        ...(method === 'bit' ? { appType: 1 } : {})
+        ...(method === 'bit' || method === 'paybox' ? { appType: paymentApps[method] } : {})
       }))
     }
   };
