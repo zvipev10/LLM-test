@@ -38,21 +38,35 @@ const paymentSchema = z.discriminatedUnion('method', [
 const paymentTypes = { cash: 1, card: 3, 'bank-transfer': 4, bit: 10, paybox: 10 };
 const paymentApps = { bit: 1, paybox: 3 };
 
-const receiptSchema = z.object({
+const commonFields = {
   customerName: z.string().trim().min(1).max(150),
   date,
   language: z.enum(['he', 'en']),
   description: z.string().trim().min(1).max(500),
-  payments: z.array(paymentSchema).min(1).max(50)
-}).strict();
+};
+const receiptSchema = z.union([
+  z.object({
+    ...commonFields,
+    documentType: z.literal(320).optional(),
+    payments: z.array(paymentSchema).min(1).max(50)
+  }).strict(),
+  z.object({
+    ...commonFields,
+    documentType: z.literal(300),
+    amount: paymentDetails.amount,
+    dueDate: date.optional()
+  }).strict()
+]);
 
 function prepareReceipt(input: z.infer<typeof receiptSchema>) {
   const client = { name: input.customerName, add: false, emails: [] };
-  const totalAgorot = input.payments.reduce((total, { amount }) => total + Math.round(amount * 100), 0);
+  const totalAgorot = input.documentType === 300
+    ? Math.round(input.amount * 100)
+    : input.payments.reduce((total, { amount }) => total + Math.round(amount * 100), 0);
   return {
     recipients: client.emails,
     document: {
-      type: 320,
+      type: input.documentType ?? 320,
       date: input.date,
       description: input.description,
       lang: input.language,
@@ -66,10 +80,12 @@ function prepareReceipt(input: z.infer<typeof receiptSchema>) {
         currency: 'ILS',
         vatType: 1
       }],
-      payment: input.payments.map(({ method, amount, ...details }) => ({
-        ...details, type: paymentTypes[method], price: amount, currency: 'ILS',
-        ...(method === 'bit' || method === 'paybox' ? { appType: paymentApps[method] } : {})
-      }))
+      ...(input.documentType === 300 ? (input.dueDate ? { dueDate: input.dueDate } : {}) : {
+        payment: input.payments.map(({ method, amount, ...details }) => ({
+          ...details, type: paymentTypes[method], price: amount, currency: 'ILS',
+          ...(method === 'bit' || method === 'paybox' ? { appType: paymentApps[method] } : {})
+        }))
+      })
     }
   };
 }
