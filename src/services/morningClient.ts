@@ -546,7 +546,7 @@ export async function uploadInvoiceFileToMorningExpense(params: {
 }
 
 type LedgerRow = {
-  id: string; number: number; type: number; status: number;
+  id: string; number: number | string; type: number; status: number;
   documentDate: string; amount: number; currency: string; amountOpened?: number;
   client?: { id?: string; name?: string };
 };
@@ -558,7 +558,7 @@ export function ledgerFields(d: LedgerRow) {
 }
 
 export async function readLedger(query: { id: string } | {
-  page: number; pageSize: number; type: number[]; status?: number[]; clientId?: string;
+  page: number; pageSize: number; type: number[]; status?: number[]; clientId?: string; fromDate?: string; toDate?: string;
 }) {
   if (getApiBase() !== 'https://api.greeninvoice.co.il/api/v1') throw new Error('Production Morning required');
   const signal = AbortSignal.timeout(18000);

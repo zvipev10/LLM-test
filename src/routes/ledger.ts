@@ -13,6 +13,8 @@ const querySchema = z.union([
     pageSize: z.number().int().positive().max(100),
     type: z.array(z.number().int().refine(t => [300,305,320,330,400].includes(t))).min(1).max(5),
     status: z.array(z.number().int().min(0).max(4)).min(1).max(5).optional(),
+    fromDate: z.string().date().optional(),
+    toDate: z.string().date().optional(),
     clientId: z.string().uuid().optional()
   }).strict()
 ]);
