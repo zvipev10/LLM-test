@@ -544,3 +544,29 @@ export async function uploadInvoiceFileToMorningExpense(params: {
     durationMs: Date.now() - startedAt
   }, 'invoice file uploaded to morning');
 }
+
+type LedgerRow = {
+  id: string; number: number; type: number; status: number;
+  documentDate: string; amount: number; currency: string; amountOpened?: number;
+  client?: { id?: string; name?: string };
+};
+
+export function ledgerFields(d: LedgerRow) {
+  return { id: d.id, number: d.number, type: d.type, status: d.status,
+    date: d.documentDate, amount: d.amount, currency: d.currency,
+    remaining: d.amountOpened ?? null, clientId: d.client?.id, customer: d.client?.name };
+}
+
+export async function readLedger(query: { id: string } | {
+  page: number; pageSize: number; type: number[]; status?: number[]; clientId?: string;
+}) {
+  if (getApiBase() !== 'https://api.greeninvoice.co.il/api/v1') throw new Error('Production Morning required');
+  const signal = AbortSignal.timeout(18000);
+  if ('id' in query) {
+    const linked = await requestMorning<LedgerRow[]>('/documents/' + query.id + '/linked', { signal });
+    return { items: linked.map(ledgerFields) };
+  }
+  const data = await requestMorning<{total:number; page:number; pages:number; items: LedgerRow[]}>(
+    '/documents/search', { method: 'POST', body: JSON.stringify(query), signal });
+  return { total: data.total, page: data.page, pages: data.pages, items: data.items.map(ledgerFields) };
+}

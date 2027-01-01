@@ -1,3 +1,4 @@
+import { ledgerRouter } from "./ledger";
 import { createHash } from 'crypto';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -138,3 +139,5 @@ receiptRouter.post('/issue', async (req, res) => {
     return res.status(502).json({ error: 'Morning issuance outcome is unknown. Check Morning before retrying.', outcome: 'unknown' });
   }
 });
+
+receiptRouter.use(ledgerRouter);
