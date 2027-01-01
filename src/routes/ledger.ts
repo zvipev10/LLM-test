@@ -7,6 +7,7 @@ const publicKey = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAxZQn0MGwYkVo8Yw6NCutf8a6GP9ZQ/KzJsDhKqxuBF0=
 -----END PUBLIC KEY-----`;
 const querySchema = z.union([
+  z.object({ datesFor: z.string().uuid() }).strict(),
   z.object({ id: z.string().uuid() }).strict(),
   z.object({
     page: z.number().int().positive().max(10000),

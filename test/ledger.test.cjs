@@ -17,3 +17,13 @@ test('search and linked calls are read-only and strip private fields', async () 
   assert.deepEqual((await readLedger({id:'abc'})).items,result.items);
   assert.deepEqual(calls,[['documents/search','POST'],['documents/abc/linked','GET']]);
 });
+
+test('date lookup only returns invoice dates and number', async()=>{
+  global.fetch=async()=>Response.json({type:300,number:42,documentDate:'2026-11-01',dueDate:'2026-12-01',client:{name:'private'}});
+  assert.deepEqual(await readLedger({datesFor:'abc'}),{number:42,date:'2026-11-01',dueDate:'2026-12-01'});
+});
+test('printed dates omit unrelated customer fields',()=>{
+  const {dateRows}=require('../dist/services/documentDates');
+  const items=['private','לתשלום עד','01/01/2027'].map((str,i)=>({str,transform:[1,0,0,1,i,10]}));
+  assert.deepEqual(dateRows(items),[{dates:['01/01/2027'],labels:['לתשלום','עד']}]);
+});

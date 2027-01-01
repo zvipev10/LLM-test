@@ -557,11 +557,22 @@ export function ledgerFields(d: LedgerRow) {
     remaining: d.amountOpened ?? null, clientId: d.client?.id, customer: d.client?.name };
 }
 
-export async function readLedger(query: { id: string } | {
+export async function readLedger(query: { datesFor: string } | { id: string } | {
   page: number; pageSize: number; type: number[]; status?: number[]; clientId?: string; fromDate?: string; toDate?: string;
 }) {
   if (getApiBase() !== 'https://api.greeninvoice.co.il/api/v1') throw new Error('Production Morning required');
   const signal = AbortSignal.timeout(18000);
+  if ('datesFor' in query) {
+    const path='/documents/'+query.datesFor;
+    const d=await requestMorning<LedgerRow & {dueDate?:string; paymentDueDate?:string; url?:{origin?:string;he?:string}}>(path,{signal});
+    if (![300,305].includes(d.type)) throw Error('Expected an invoice');
+    const dueDate=d.dueDate || d.paymentDueDate || null;
+    const result={number:d.number,date:d.documentDate,dueDate};
+    if (dueDate) return result;
+    const {pdfDates}=await import('./documentDates');
+    const links=d.url?.origin ? d.url : await requestMorning<{origin?:string;he?:string}>(path+'/download/links',{signal});
+    return {...result,printed:await pdfDates(links.origin || links.he || '')};
+  }
   if ('id' in query) {
     const linked = await requestMorning<LedgerRow[]>('/documents/' + query.id + '/linked', { signal });
     return { items: linked.map(ledgerFields) };
